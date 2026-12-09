@@ -5,7 +5,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -13,9 +13,9 @@ jobs:
       - name: Build turkOS ARMv7 32-bit
         run: |
           sudo apt-get update
-          sudo apt-get install -y binfmt-support qemu-user-binfmt
-          chmod +x build-docker.sh
-          ./build-docker.sh
+          sudo apt-get install -y coreutils quilt parted qemu-user-static debootstrap zerofree zip dosfstools libarchive-tools libcap2-bin grep rsync xz-utils file git curl bc gpg pigz xxd binfmt-support
+          chmod +x build.sh
+          sudo ./build.sh
 
       - name: Upload turkOS Image
         uses: actions/upload-artifact@v4
