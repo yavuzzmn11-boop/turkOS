@@ -1,24 +1,75 @@
-name: Build turkOS Image
+name: Build turkOS ARMv7 Full Pipeline
 
 on:
   workflow_dispatch:
 
 jobs:
-  build:
+  build-turkos:
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
     steps:
-      - name: Checkout repository
+      - name: 1. Depoyu İndir (Checkout)
         uses: actions/checkout@v4
 
-      - name: Build turkOS ARMv7 32-bit
+      - name: 2. Disk Alanı Aç (Gereksiz Sunucu Araçlarını Temizle)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y coreutils quilt parted qemu-user-static qemu-user-binfmt arch-test debootstrap zerofree zip dosfstools libarchive-tools libcap2-bin grep rsync xz-utils file git curl bc gpg pigz xxd binfmt-support
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: 3. Sistem Paketlerini ve ARMv7 Öykünücülerini Kur
+        run: |
+          sudo apt-get update -y
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            coreutils quilt parted qemu-user-static qemu-user-binfmt arch-test \
+            debootstrap zerofree zip dosfstools libarchive-tools libcap2-bin \
+            grep rsync xz-utils file git curl bc gpg pigz xxd \
+            binfmt-support kmod udev util-linux e2fsprogs
+
+      - name: 4. Kernel Modüllerini ve QEMU ARM Kayıtlarını Etkinleştir
+        run: |
+          sudo modprobe binfmt_misc || true
+          sudo modprobe loop || true
+          sudo systemctl restart systemd-binfmt || true
+          update-binfmts --display || true
+
+      - name: 5. turkOS Yapılandırmasını ve Tema Ayarlarını Doğrula
+        run: |
+          cat > config << 'EOF'
+          IMG_NAME='turkOS'
+          RELEASE='bookworm'
+          TARGET_HOSTNAME='turkos'
+          LOCALE_DEFAULT='tr_TR.UTF-8'
+          KEYBOARD_KEYMAP='tr'
+          KEYBOARD_LAYOUT='Turkish'
+          TIMEZONE_DEFAULT='Europe/Istanbul'
+          ENABLE_SSH=1
+          FIRST_USER_NAME='turkos'
+          FIRST_USER_PASS='1234'
+          STAGE_LIST="stage0 stage1 stage2 stage3"
+          EOF
+
+          mkdir -p stage3/02-turkos-branding
+          cat > stage3/02-turkos-branding/00-run.sh << 'EOF'
+          #!/bin/bash -e
+          on_chroot << 'CHROOT'
+            sed -i 's/PRETTY_NAME=.*/PRETTY_NAME="turkOS 1.0 (ARMv7 32-bit)"/' /etc/os-release || true
+            sed -i 's/^CONF_SWAPSIZE=.*/CONF_SWAPSIZE=1024/' /etc/dphys-swapfile || true
+          CHROOT
+          EOF
+          chmod +x stage3/02-turkos-branding/00-run.sh
+
+      - name: 6. Gereksiz Aşamaları Atla ve Derlemeyi Başlat
+        run: |
+          rm -f stage0/SKIP stage1/SKIP stage2/SKIP stage3/SKIP
+          touch stage4/SKIP stage5/SKIP
+          touch stage4/SKIP_IMAGES stage5/SKIP_IMAGES
           chmod +x build.sh
           sudo ./build.sh
 
-      - name: Upload turkOS Image
+      - name: 7. Derlenen turkOS İmajını Paketle ve Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: turkOS-armhf-image
+          name: turkOS-v1.0-armhf-32bit
           path: deploy/*
+          if-no-files-found: error
